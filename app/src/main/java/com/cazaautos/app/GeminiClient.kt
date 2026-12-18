@@ -152,6 +152,8 @@ class GeminiClient(private val prefs: SharedPreferences) {
                 priceMin = min,
                 priceMax = maxP,
                 confidence = json.optString("confianza", "media"),
+                rarity = json.optString("rareza", "comun").lowercase().replace(" ", "_").replace("ú", "u").replace("ó", "o"),
+                note = json.optString("nota").trim().take(30),
             ))
         }
     } catch (e: Exception) {
@@ -192,11 +194,16 @@ class GeminiClient(private val prefs: SharedPreferences) {
             Eres experto en autos del mercado mexicano. La imagen es un recorte de un video de la calle grabado en México.
             Identifica el vehículo principal de la imagen (el más grande y centrado).
             Responde SOLO con este JSON, sin texto extra:
-            {"es_vehiculo": true, "marca": "Nissan", "modelo": "Versa", "anios": "2020-2023", "precio_min_mxn": 210000, "precio_max_mxn": 260000, "confianza": "alta"}
+            {"es_vehiculo": true, "marca": "Nissan", "modelo": "Versa", "anios": "2020-2023", "precio_min_mxn": 210000, "precio_max_mxn": 260000, "confianza": "alta", "rareza": "comun", "nota": ""}
             Reglas:
             - "anios": la generación o rango de años que mejor coincide con lo que ves.
             - Los precios son el valor aproximado de venta de ese auto USADO en México hoy, en pesos mexicanos, para esos años.
             - "confianza": "alta", "media" o "baja". Si la imagen está borrosa, da tu mejor estimación con confianza "baja".
+            - "rareza": qué tan difícil es ver ese auto en las calles de México hoy:
+              "comun" (se ve a diario, ej. Versa, Aveo, Jetta), "poco_comun" (se ve de vez en cuando),
+              "raro" (casi no se ve: deportivos, importados poco vendidos, ediciones especiales) o
+              "coleccion" (clásicos, autos de colección, ediciones limitadas, superdeportivos).
+            - "nota": si es "raro" o "coleccion", máximo 4 palabras de por qué (ej. "Edición limitada", "Clásico de los 70"). Si no, "".
             - Si no hay ningún vehículo, responde {"es_vehiculo": false}.
         """.trimIndent()
     }
