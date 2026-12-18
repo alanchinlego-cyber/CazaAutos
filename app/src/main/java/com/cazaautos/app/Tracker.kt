@@ -12,7 +12,14 @@ data class CarInfo(
     val priceMin: Long,
     val priceMax: Long,
     val confidence: String,
-)
+    /** "comun", "poco_comun", "raro" o "coleccion" */
+    val rarity: String = "comun",
+    /** Nota corta de por qué es raro, ej. "Edición limitada" */
+    val note: String = "",
+) {
+    val isRare: Boolean get() = rarity == "raro" || rarity == "coleccion"
+    val midPrice: Long get() = Math.round((priceMin + priceMax) / 2.0 / 1000.0) * 1000
+}
 
 enum class Status { NEW, LOADING, DONE, NOT_CAR, FAILED }
 
