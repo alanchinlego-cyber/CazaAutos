@@ -13,7 +13,6 @@ import java.util.Locale
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToLong
 
 /**
  * Dibuja las etiquetas flotantes encima de la cámara a 60 fps.
@@ -36,7 +35,15 @@ class OverlayView(context: Context) : View(context) {
     }
 
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(215, 18, 18, 20) }
-    private val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(46, 204, 113) }
+    private val green = Color.rgb(46, 204, 113)
+    private val gold = Color.rgb(255, 200, 61)
+    private val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = green }
+    private val goldStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = gold; style = Paint.Style.STROKE; strokeWidth = 2f * d
+    }
+    private val noteText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = gold; textSize = 12 * d; typeface = Typeface.DEFAULT_BOLD
+    }
     private val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(8, 40, 20); textSize = 11 * d; typeface = Typeface.DEFAULT_BOLD
     }
@@ -127,15 +134,22 @@ class OverlayView(context: Context) : View(context) {
 
         // Contenido de la etiqueta
         val info = t.info
+        val rare = info?.isRare == true
         val badgeLabel: String
         val titleText: String
         val priceText: String?
+        var noteLine: String? = null
         when {
             info != null -> {
-                badgeLabel = info.years.ifBlank { "—" }
-                titleText = "${info.brand} ${info.model}".trim()
-                val mid = ((info.priceMin + info.priceMax) / 2.0 / 1000.0).roundToLong() * 1000
-                priceText = (if (info.confidence == "baja") "≈ " else "") + money.format(mid)
+                if (rare) {
+                    badgeLabel = if (info.rarity == "coleccion") "★ COLECCIÓN" else "★ RARO"
+                    titleText = "${info.brand} ${info.model}".trim() + if (info.years.isNotBlank()) " · ${info.years}" else ""
+                    noteLine = info.note.ifBlank { null }
+                } else {
+                    badgeLabel = info.years.ifBlank { "—" }
+                    titleText = "${info.brand} ${info.model}".trim()
+                }
+                priceText = (if (info.confidence == "baja") "≈ " else "") + money.format(info.midPrice)
             }
             t.status == Status.FAILED -> {
                 badgeLabel = "!"; titleText = "No se pudo identificar"; priceText = null
@@ -152,8 +166,11 @@ class OverlayView(context: Context) : View(context) {
         val row1W = badgeW + 8 * d + title.measureText(titleText)
         val mxnW = small.measureText(" MXN")
         val row2W = if (priceText != null) price.measureText(priceText) + mxnW else 0f
-        val w = max(row1W, row2W) + pad * 2
-        val h = pad * 2 + badgeH + if (priceText != null) 6 * d + (price.descent() - price.ascent()) else 0f
+        val row3W = if (noteLine != null) noteText.measureText(noteLine) else 0f
+        val w = max(max(row1W, row2W), row3W) + pad * 2
+        val priceH = if (priceText != null) 6 * d + (price.descent() - price.ascent()) else 0f
+        val noteH = if (noteLine != null) 4 * d + (noteText.descent() - noteText.ascent()) else 0f
+        val h = pad * 2 + badgeH + priceH + noteH
 
         // Posición: arriba del auto, centrada, sin salirse de la pantalla
         val gap = 14 * d
@@ -172,10 +189,15 @@ class OverlayView(context: Context) : View(context) {
 
         bg.alpha = (a * 0.85f).toInt()
         c.drawRoundRect(r, 12 * d, 12 * d, bg)
+        if (rare) {
+            goldStroke.alpha = a
+            c.drawRoundRect(r, 12 * d, 12 * d, goldStroke)
+        }
 
         // Fila 1: insignia verde + nombre
         val bx = r.left + pad
         val by = r.top + pad
+        badge.color = if (rare) gold else green
         badge.alpha = a
         c.drawRoundRect(RectF(bx, by, bx + badgeW, by + badgeH), 5 * d, 5 * d, badge)
         badgeText.alpha = a
@@ -190,6 +212,12 @@ class OverlayView(context: Context) : View(context) {
             c.drawText(priceText, bx, py, price)
             small.alpha = (a * 0.8f).toInt()
             c.drawText(" MXN", bx + price.measureText(priceText), py, small)
+        }
+
+        // Fila 3: por qué es raro
+        if (noteLine != null) {
+            noteText.alpha = a
+            c.drawText(noteLine, bx, r.bottom - pad - noteText.descent(), noteText)
         }
     }
 }
