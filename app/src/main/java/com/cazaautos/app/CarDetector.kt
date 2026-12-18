@@ -16,17 +16,11 @@ import com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector
  */
 class CarDetector(context: Context) {
     private val detector: ObjectDetector
-    var usingGpu = false
-        private set
     private var lastTs = 0L
 
     init {
-        detector = try {
-            create(context, Delegate.GPU).also { usingGpu = true }
-        } catch (e: Throwable) {
-            Log.w(TAG, "GPU no disponible, uso CPU", e)
-            create(context, Delegate.CPU)
-        }
+        // CPU: más estable en la mayoría de los teléfonos (la GPU truena en algunos Motorola).
+        detector = create(context, Delegate.CPU)
     }
 
     private fun create(context: Context, delegate: Delegate): ObjectDetector {
