@@ -64,6 +64,10 @@ class MainActivity : AppCompatActivity() {
     private var fpsWindowStart = 0L
     @Volatile private var fps = 0f
     @Volatile private var identified = 0
+    private val totalValue = java.util.concurrent.atomic.AtomicLong(0)
+    @Volatile private var rareCount = 0
+    private val money = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.forLanguageTag("es-MX"))
+        .apply { maximumFractionDigits = 0 }
 
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startCamera() else statusChip.text = "Necesito permiso de cámara"
@@ -122,6 +126,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun showError(msg: String) = runOnUiThread { statusChip.text = msg }
 
+    /** Contador de abajo: autos vistos, valor total y cuántos raros. */
+    private fun updateCounter() {
+        countChip.text = if (identified == 0) {
+            "Apunta a la calle"
+        } else {
+            val autos = if (identified == 1) "1 auto" else "$identified autos"
+            val raros = when (rareCount) { 0 -> ""; 1 -> " · ⭐ 1 raro"; else -> " · ⭐ $rareCount raros" }
+            "$autos · ${money.format(totalValue.get())}$raros"
+        }
+    }
+
     // ---------- Interfaz ----------
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
@@ -143,7 +158,17 @@ class MainActivity : AppCompatActivity() {
         }
         overlay = OverlayView(this)
         statusChip = chip().apply { text = "Iniciando cámara…" }
-        countChip = chip().apply { text = "Apunta a la calle" }
+        countChip = chip().apply {
+            text = "Apunta a la calle"
+            textSize = 15f
+            // Mantener presionado: reiniciar el contador
+            setOnLongClickListener {
+                identified = 0; rareCount = 0; totalValue.set(0)
+                updateCounter()
+                Toast.makeText(this@MainActivity, "Contador en cero", Toast.LENGTH_SHORT).show()
+                true
+            }
+        }
         val gear = TextView(this).apply {
             text = "⚙"
             textSize = 22f
@@ -332,7 +357,7 @@ class MainActivity : AppCompatActivity() {
                     err != null -> "${fps.roundToInt()} fps · $err"
                     else -> "${fps.roundToInt()} fps · $visible a la vista"
                 }
-                countChip.text = if (identified == 0) "Apunta a la calle" else "Autos identificados: $identified"
+                updateCounter()
             }
         }
     }
@@ -359,6 +384,15 @@ class MainActivity : AppCompatActivity() {
                     candidate.info = result.info
                     candidate.status = Status.DONE
                     identified++
+                    totalValue.addAndGet(result.info.midPrice)
+                    if (result.info.isRare) {
+                        rareCount++
+                        val tipo = if (result.info.rarity == "coleccion") "de colección" else "raro"
+                        runOnUiThread {
+                            Toast.makeText(this, "⭐ ¡Auto $tipo! ${result.info.brand} ${result.info.model}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    runOnUiThread { updateCounter() }
                 }
                 GeminiClient.Result.NotCar -> candidate.status = Status.NOT_CAR
                 is GeminiClient.Result.Error -> {
