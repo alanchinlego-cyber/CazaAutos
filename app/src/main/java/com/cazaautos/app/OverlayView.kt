@@ -94,7 +94,9 @@ class OverlayView(context: Context) : View(context) {
             tag.alpha = if (t.visible) min(1f, tag.alpha + fade) else max(0f, tag.alpha - fade)
             tag.lastFrame = now
             seen.add(t.id)
-            if (tag.alpha > 0.01f) drawTag(canvas, tag.rect, tag.alpha, t, now)
+            if (tag.alpha > 0.01f) {
+                try { drawTag(canvas, tag.rect, tag.alpha, t, now) } catch (_: Throwable) {}
+            }
         }
         // Etiquetas de autos que ya se fueron: desvanecer
         val it = tags.entries.iterator()
