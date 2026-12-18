@@ -56,6 +56,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var cameraExecutor: ExecutorService
     private var detector: CarDetector? = null
+    @Volatile private var detectorError: String? = null
     private val tracker = Tracker()
     private lateinit var gemini: GeminiClient
 
@@ -70,6 +71,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashReporter()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
@@ -82,8 +84,43 @@ class MainActivity : AppCompatActivity() {
         } else {
             askCamera.launch(Manifest.permission.CAMERA)
         }
-        if (gemini.apiKey.isEmpty()) showSettings(firstTime = true)
+        if (!showLastCrash() && gemini.apiKey.isEmpty()) showSettings(firstTime = true)
     }
+
+    // ---------- Reporte de errores ----------
+
+    /** Si la app se cierra por un error, lo guarda para mostrarlo la próxima vez. */
+    private fun installCrashReporter() {
+        val prefs = getSharedPreferences("errores", Context.MODE_PRIVATE)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, e ->
+            try {
+                prefs.edit().putString("ultimo", "Hilo: ${thread.name}\n" + Log.getStackTraceString(e).take(3000)).commit()
+            } catch (_: Throwable) {}
+            previous?.uncaughtException(thread, e)
+        }
+    }
+
+    private fun showLastCrash(): Boolean {
+        val prefs = getSharedPreferences("errores", Context.MODE_PRIVATE)
+        val text = prefs.getString("ultimo", null) ?: return false
+        prefs.edit().remove("ultimo").apply()
+        val tv = TextView(this).apply {
+            this.text = text
+            textSize = 11f
+            setTextIsSelectable(true)
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("La app se cerró por este error")
+            .setMessage("Mándale una captura de esto a Claude para que lo corrija.")
+            .setView(android.widget.ScrollView(this).apply { addView(tv) })
+            .setPositiveButton("OK") { _, _ -> if (gemini.apiKey.isEmpty()) showSettings(firstTime = true) }
+            .show()
+        return true
+    }
+
+    private fun showError(msg: String) = runOnUiThread { statusChip.text = msg }
 
     // ---------- Interfaz ----------
 
@@ -215,7 +252,7 @@ class MainActivity : AppCompatActivity() {
                 .setResolutionSelector(
                     ResolutionSelector.Builder()
                         .setAspectRatioStrategy(ratio43)
-                        .setResolutionStrategy(ResolutionStrategy(Size(1280, 960),
+                        .setResolutionStrategy(ResolutionStrategy(Size(960, 720),
                             ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
                         .build()
                 )
@@ -234,8 +271,18 @@ class MainActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    /** Corre en el hilo de la cámara, una vez por cuadro. */
+    /** Corre en el hilo de la cámara, una vez por cuadro. Un error aquí ya no cierra la app. */
     private fun analyze(proxy: ImageProxy) {
+        try {
+            analyzeFrame(proxy)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Error analizando cuadro", e)
+            showError("Error: ${e.javaClass.simpleName} ${e.message?.take(80) ?: ""}")
+            try { proxy.close() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun analyzeFrame(proxy: ImageProxy) {
         val rotation = proxy.imageInfo.rotationDegrees
         val raw: Bitmap = try {
             proxy.toBitmap()
@@ -244,12 +291,22 @@ class MainActivity : AppCompatActivity() {
         }
         val frame = if (rotation == 0) raw else
             Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(rotation.toFloat()) }, true)
+                .also { raw.recycle() }   // libera memoria del cuadro original
+        try {
+            processFrame(frame)
+        } finally {
+            frame.recycle()               // libera memoria del cuadro ya usado
+        }
+    }
 
+    private fun processFrame(frame: Bitmap) {
+        if (detectorError != null) return
         val det = detector ?: try {
             CarDetector(this).also { detector = it }
         } catch (e: Throwable) {
             Log.e(TAG, "No pude cargar el detector", e)
-            runOnUiThread { statusChip.text = "Error al cargar el detector" }
+            detectorError = "${e.javaClass.simpleName}: ${e.message?.take(120)}"
+            showError("No cargó el detector: $detectorError")
             return
         }
 
@@ -269,12 +326,11 @@ class MainActivity : AppCompatActivity() {
             fpsWindowStart = now
             val visible = tracks.count { it.misses == 0 }
             val err = gemini.lastError
-            val gpu = if (det.usingGpu) "GPU" else "CPU"
             runOnUiThread {
                 statusChip.text = when {
                     gemini.apiKey.isEmpty() -> "Falta tu clave de Gemini ⚙"
                     err != null -> "${fps.roundToInt()} fps · $err"
-                    else -> "${fps.roundToInt()} fps · $gpu · $visible a la vista"
+                    else -> "${fps.roundToInt()} fps · $visible a la vista"
                 }
                 countChip.text = if (identified == 0) "Apunta a la calle" else "Autos identificados: $identified"
             }
